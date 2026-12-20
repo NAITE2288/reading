@@ -152,6 +152,18 @@ function isbn13_(i10) {
   return core + ((10 - sum % 10) % 10);
 }
 
+/* 예전 앱(북모리) 기록 넣기: 「NAITE독서노트」 폴더의 북모리_옮기기_NAITE독서노트.json 을 시트에 넣음. 한 번만 실행. */
+function importJson() {
+  const it = folder_().getFilesByName('북모리_옮기기_NAITE독서노트.json');
+  if (!it.hasNext()) throw new Error('폴더에 북모리_옮기기_NAITE독서노트.json 이 없어요');
+  const d = JSON.parse(it.next().getBlob().getDataAsString('UTF-8'));
+  const ss = book_();
+  Object.keys(TABS).forEach(kind => {
+    const n = upsert_(ss.getSheetByName(TABS[kind].name), TABS[kind].cols, d[kind] || []).length;
+    Logger.log(TABS[kind].name + ': ' + n + '줄');
+  });
+}
+
 /* 책 찾기 시험: 실행하면 로그에 결과 3개 */
 function testSearch() { Logger.log(JSON.stringify(searchAladin_('채식주의자').slice(0, 3))); }
 
