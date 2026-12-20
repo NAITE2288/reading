@@ -256,6 +256,16 @@
   .party .small{color:rgba(255,255,255,.7);position:relative;z-index:1}
   .confetti{position:absolute;top:-30px;width:12px;height:22px;opacity:.95;animation:fall linear forwards}
   @keyframes fall{to{transform:translateY(115vh) rotate(720deg)}}
+  .nimg{display:block;width:100%;max-height:420px;object-fit:contain;border-radius:12px;background:#EDE6D6;margin-top:12px;cursor:zoom-in;min-height:60px}
+  .thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .thumbs div{position:relative;width:84px;height:84px;border-radius:10px;overflow:hidden;background:#EDE6D6}
+  .thumbs img{width:100%;height:100%;object-fit:cover}
+  .thumbs button{position:absolute;top:3px;right:3px;border:0;background:rgba(0,0,0,.55);color:#fff;border-radius:50%;width:24px;height:24px;font-size:13px;padding:0}
+  .photobtn{border:2px dashed #CFC6B2;background:none;border-radius:12px;padding:12px;width:100%;color:var(--soft);font-weight:700;font-size:15px;margin-top:10px}
+  .viewer{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center}
+  .viewer img{max-width:100%;max-height:100%;object-fit:contain}
+  .bk-intro{color:#5a5f5a;font-size:15px;line-height:1.75;white-space:pre-wrap;padding:0 4px;max-height:5.3em;overflow:hidden;cursor:pointer}
+  .bk-intro.open{max-height:none}
   .rwhead{text-align:center;padding:10px 0 4px}
   .rwhead .big{font-size:44px;font-weight:900;color:var(--deep)}
 </style>
@@ -275,6 +285,7 @@
 <div class="modal" id="modal"><div class="mb" id="mBody"></div></div>
 <div class="toast" id="toast"></div>
 <input type="file" id="coverFile" accept="image/*" hidden />
+<input type="file" id="photoFile" accept="image/*" multiple hidden />
 <input type="file" id="importFile" accept=".json,.csv,application/json,text/csv" hidden />
 
 <script>
@@ -358,6 +369,7 @@ const ui = { noteType: 'all', noteSort: 'new', noteQ: '', likedOnly: false, done
 function render(){
   document.querySelectorAll('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.v === view));
   $('#app').innerHTML = ({ home: homeHTML, notes: notesHTML, done: doneHTML, me: meHTML })[view]();
+  hydrateImgs();
 }
 function syncBadge(){
   if (!conn.url) return `<span class="sync off"><i></i>이 기기에만 저장</span>`;
@@ -456,7 +468,7 @@ function noteCard(n){
     <div class="nh" data-book="${b.id||''}">${cover(b)}<div style="min-width:0;flex:1"><div class="nt">${esc(b.title)}</div><div class="na">${esc(b.author||'')}</div><span class="tag ${n.type}">${NICON[n.type]||''} ${NTYPE[n.type]||'노트'}</span></div></div>
     <div class="nd">${dt.getFullYear()}. ${dt.getMonth()+1}. ${dt.getDate()}. ${dt.toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'})}</div>
     ${n.pageNo ? `<div class="np">p${esc(n.pageNo)}</div>` : ''}
-    <div class="nx">${esc(n.text)}</div>
+    ${noteImg(n)}${n.text ? `<div class="nx">${esc(n.text)}</div>` : ''}
     <div class="nacts"><button class="${n.liked?'liked':''}" data-like="${n.id}" title="좋아요">${n.liked?'♥':'♡'}</button><button data-copy="${n.id}" title="복사">⧉</button><button data-share="${n.id}" title="공유">↗</button><span class="sp"></span><button data-editnote="${n.id}" title="고치기">✎</button></div>
   </div>`;
 }
@@ -534,6 +546,7 @@ function drawSheet(){
   $('#sheet').classList.add('open'); document.body.style.overflow = 'hidden';
   if (!e.keepScroll) $('#sheet').scrollTop = 0; e.keepScroll = false;
   r.after && r.after();
+  hydrateImgs();
 }
 function redraw(){ const e = stack[stack.length-1]; if (e){ e.keepScroll = true; drawSheet(); } else render(); }
 function back(){ stopScan(); const was = stack.pop(); if (was && was.type === 'timer'){ stopTick(); } drawSheet(); }
@@ -573,7 +586,7 @@ const SHEETS = {
     const secs = ls.reduce((s,l) => s + (Number(l.seconds)||0), 0);
     const nd = b.start ? daysBetween(b.start, b.status === 'done' && b.end ? b.end : today()) + 1 : 0;
     const ownTxt = b.own === 'bought' ? '보유 중' : b.own === 'wish' ? '구매 예정' : b.rentFrom ? (b.rentReturned ? '반납함' : '대여 중') : '정하지 않음';
-    const tags = [b.series && '#' + b.series + (b.seriesNo ? ' ' + b.seriesNo + '권' : ''), b.rentFrom && '#' + b.rentFrom].filter(Boolean);
+    const tags = [...String(b.tags||'').split(/[\s,#]+/).filter(Boolean).map(t => '#' + t), b.series && '#' + b.series + (b.seriesNo ? ' ' + b.seriesNo + '권' : ''), b.rentFrom && '#' + b.rentFrom].filter(Boolean);
     return { title: '', act: `<button class="ibtn" data-act="editBook">수정</button>`, body: `
       <div class="bk-hero"><h1>${esc(b.title)}</h1>
         <div class="bk-top">${cover(b)}<div class="bk-meta">${esc(b.author||'')}${b.publisher ? '<br>' + esc(b.publisher) : ''}<br>${STATUS[b.status]}${b.status === 'done' && b.end ? ' · ' + dot(b.end) : ''}</div></div>
@@ -583,6 +596,7 @@ const SHEETS = {
         <button class="icard" data-act="pickFormat"><small>▤ 책 유형 ›</small><b>${esc(b.format || '종이책')}</b></button>
         <button class="icard" data-act="pickStars"><small>★ 별점</small><b>${b.rating ? stars(b.rating) : '-'}</b></button>
         ${b.due ? `<div class="icard"><small>⚑ 목표일</small><b>${daysBetween(today(), b.due) >= 0 ? daysBetween(today(), b.due) + '일 남음' : '지남'}</b></div>` : ''}</div>
+      ${b.intro ? `<div class="sec-h" style="margin:22px 4px 8px"><h2 style="font-size:18px">책 소개</h2></div><div class="bk-intro" onclick="this.classList.toggle('open')">${esc(b.intro)}</div>` : ''}
       <div class="bk-line" data-act="editBook">📁 <span>${b.collection ? esc(b.collection) : '컬렉션 선택하기'}</span></div>
       ${tags.length ? `<div class="bk-line" style="cursor:default">🏷 <div class="bk-tags">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div></div>` : ''}
       <div class="pgrow"><button class="pgcard" data-page="${b.id}"><b>p. ${b.page||0}</b><small> / ${b.pages||'?'} ✎</small>${b.pages ? `<div class="bar"><i style="width:${pct(b)}%"></i></div><div class="small" style="margin-top:6px">${pct(b)}%</div>` : ''}</button>
@@ -591,7 +605,7 @@ const SHEETS = {
       <div class="box"><h3>🗒 노트 <span class="small">${ns.length}</span><span class="g"></span><button class="btn sm" data-addnote="${b.id}">＋ 노트</button></h3>
         ${ns.length ? ns.map(n => `<div style="border-left:3px solid ${n.type==='quote'?'var(--gold)':'var(--forest)'};background:var(--ivory);border-radius:0 10px 10px 0;padding:10px 12px;margin-bottom:8px">
           <div class="small">${NICON[n.type]} ${NTYPE[n.type]}${n.pageNo ? ' · p' + esc(n.pageNo) : ''}${n.liked ? ' · 💛' : ''}</div>
-          <div style="white-space:pre-wrap;line-height:1.7;margin-top:4px;font-family:serif;font-size:16px">${esc(n.text)}</div>
+          ${noteImg(n)}${n.text ? `<div style="white-space:pre-wrap;line-height:1.7;margin-top:4px;font-family:serif;font-size:16px">${esc(n.text)}</div>` : ''}
           <div style="text-align:right"><button class="btn sm gray" style="padding:4px 10px;font-size:12px" data-editnote="${n.id}">고치기</button></div></div>`).join('') : '<p class="small" style="margin:0">마음에 남는 문장이나 생각을 남겨 보세요.</p>'}</div>
       <div class="box"><h3>💬 감상</h3><textarea class="inp" id="review" placeholder="다 읽고 난 느낌을 적어 보세요">${esc(b.review||'')}</textarea><button class="btn sm" data-act="saveReview" style="margin-top:8px">감상 저장</button></div>
       <div class="box" id="logsBox"><h3>⏱ 독서 기록 <span class="small">${ls.length}번${secs ? ' · ' + Math.round(secs/60) + '분' : ''}</span></h3>
@@ -618,6 +632,8 @@ const SHEETS = {
       <label class="f">형태</label><div class="seg" id="f_format">${['종이책','전자책','오디오북'].map(v => `<button data-ff="${v}" class="${b.format===v?'on':''}">${v}</button>`).join('')}</div>
       <div class="row"><div><label class="f">빌린 곳 (대여)</label><input class="inp" id="f_rentFrom" placeholder="예: 구립도서관" value="${esc(b.rentFrom)}"></div><div><label class="f">반납일</label><input class="inp" id="f_rentDue" type="date" value="${esc(b.rentDue)}"></div></div>
       ${b.rentFrom ? `<label style="display:flex;gap:6px;align-items:center;margin-top:8px;font-size:14px"><input type="checkbox" id="f_rentReturned" ${b.rentReturned?'checked':''}> 반납했어요</label>` : ''}
+      <label class="f">책 소개</label><textarea class="inp" id="f_intro" placeholder="책 뒤표지나 서점 소개 글" style="min-height:80px">${esc(b.intro||'')}</textarea>
+      <label class="f">태그 <span style="font-weight:400">(띄어쓰기나 쉼표로 나눠요)</span></label><input class="inp" id="f_tags" placeholder="예: 국내도서 에세이" value="${esc(b.tags||'')}">
       <label class="f">컬렉션</label><input class="inp" id="f_collection" list="collList" placeholder="예: 심리학" value="${esc(b.collection)}">
       <datalist id="collList">${groupBy(books(),'collection').map(([n]) => `<option value="${esc(n)}">`).join('')}</datalist>
       <div class="row"><div style="flex:3"><label class="f">시리즈</label><input class="inp" id="f_series" list="serList" value="${esc(b.series)}"></div><div><label class="f">몇 권째</label><input class="inp" id="f_seriesNo" type="number" inputmode="numeric" value="${esc(b.seriesNo)}"></div></div>
@@ -631,10 +647,12 @@ const SHEETS = {
     return { title: (isNew ? '노트 쓰기 · ' : '노트 고치기 · ') + (b.title||''), body: `
       <div class="seg" id="ntype">${Object.entries(NTYPE).map(([k,v]) => `<button data-nt="${k}" class="${n.type===k?'on':''}">${NICON[k]} ${v}</button>`).join('')}</div>
       <label class="f">쪽</label><input class="inp" id="npage" inputmode="numeric" placeholder="예: 81" value="${esc(n.pageNo)}" style="max-width:140px">
-      <label class="f">내용</label><textarea class="inp" id="ntext" style="min-height:200px;font-family:serif;font-size:17px" placeholder="책 속 문장이나 떠오른 생각">${esc(n.text)}</textarea>
+      <label class="f">사진 <span style="font-weight:400">(책 페이지를 찍어 두면 글로 안 적어도 돼요)</span></label>
+      ${e.img ? `<div class="thumbs"><div style="width:100%;height:auto"><img src="${e.img}" style="max-height:340px;object-fit:contain"><button data-act="noteImgDel">✕</button></div></div>` : `<button class="photobtn" data-act="noteImgAdd">📷 사진 찍기 · 고르기</button>`}
+      <label class="f">내용 <span style="font-weight:400">(사진만 남겨도 돼요)</span></label><textarea class="inp" id="ntext" style="min-height:160px;font-family:serif;font-size:17px" placeholder="책 속 문장이나 떠오른 생각">${esc(n.text)}</textarea>
       <button class="btn" data-act="saveNote">저장</button>
       ${isNew ? '' : '<button class="btn ghost" data-act="delNote">이 노트 지우기</button>'}`,
-      after(){ if (isNew && !e.focused){ e.focused = true; $('#ntext').focus(); } } };
+      after(){ if (e.img === undefined){ e.img = null; if (hasImg(n)) imgFor(n).then(u => { if (u && e.img === null){ e.img = u; n.text = $('#ntext') ? $('#ntext').value : n.text; redraw(); } }); } } };
   },
   record(e){
     const b = bookById(e.id);
@@ -644,8 +662,12 @@ const SHEETS = {
       <button class="rc" data-act="recTimeEdit"><i>⏱</i><div><small>읽은 시간</small><b>${fmtT(e.secs*1000).padStart(8,'0')}</b></div></button>
       <button class="rc" data-act="recPage"><i>🔖</i><div><small>독서 진행도</small><b>p. ${e.to} <span>/ ${b.pages||'?'}${b.pages ? ' (' + Math.round(e.to/b.pages*1000)/10 + '%)' : ''}</span></b></div></button>
       <button class="rc" data-act="recStatus"><i>📖</i><div><small>읽기 상태</small><b>${e.status === 'reading' ? '읽고 있는 중' : STATUS[e.status]}</b></div></button>
+      <div class="rc" style="display:block;cursor:default"><div style="display:flex;align-items:center;gap:20px"><i>📷</i><div><small>사진·메모 <span style="font-size:12px">(선택)</span></small><b style="font-size:16px;font-weight:600;color:var(--soft)">읽은 페이지를 찍어 두면 노트로 남아요</b></div></div>
+        ${e.photos.length ? `<div class="thumbs">${e.photos.map((u,i) => `<div><img src="${u}"><button data-act="recImgDel" data-i="${i}">✕</button></div>`).join('')}</div>` : ''}
+        <button class="photobtn" data-act="recImgAdd">📷 사진 찍기 · 고르기</button>
+        <textarea class="inp" id="recMemo" placeholder="직접 적고 싶으면 여기에 (책 속 문장, 내 생각)" style="margin-top:10px;min-height:80px">${esc(e.memo)}</textarea></div>
       <p class="small" style="text-align:center">지금 p.${e.from}에서 ${Math.max(0, e.to - e.from)}쪽 더 읽은 걸로 저장돼요.</p></div>`,
-      after(){ ['recDate','recTime'].forEach(id => $('#'+id).onchange = ev => { e[id === 'recDate' ? 'date' : 'time'] = ev.target.value; }); } };
+      after(){ ['recDate','recTime'].forEach(id => $('#'+id).onchange = ev => { e[id === 'recDate' ? 'date' : 'time'] = ev.target.value; }); $('#recMemo').oninput = ev => { e.memo = ev.target.value; }; } };
   },
   result(e){
     const b = bookById(e.id), p = b.pages ? pct(b) : 100;
@@ -771,7 +793,7 @@ function askPage(b, title, seconds, then){
 function openRecord(b, secs){
   const now = new Date();
   openSheet({ type:'record', id: b.id, date: today(), time: String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0'),
-    secs: secs||0, from: Number(b.page)||0, to: Number(b.page)||0, status: b.status === 'want' ? 'reading' : b.status, fromTimer: !!secs });
+    secs: secs||0, from: Number(b.page)||0, to: Number(b.page)||0, status: b.status === 'want' ? 'reading' : b.status, fromTimer: !!secs, photos: [], memo: '' });
 }
 function pagePicker(e){
   const b = bookById(e.id), max = Number(b.pages)||0, kb = e.kbd || !max;
@@ -809,6 +831,9 @@ function saveRecord(e){
   if (e.status !== b.status){ b.status = e.status; if (e.status === 'reading' && !b.start) b.start = e.date; }
   if (b.status === 'done'){ b.end = b.end || e.date; if (b.pages) b.page = b.pages; }
   touch('books', b);
+  const memo = (e.memo||'').trim(), pageNo = String(Math.min(to, Number(b.pages)||to) || '');
+  e.photos.forEach((u, k) => { const n = { id: uid(), bookId: b.id, bookTitle: b.title, type:'quote', text: k === 0 ? memo : '', pageNo, liked:false, photo:'', created: Date.now() + k }; putImg(n.id, u); data.notes.push(n); touch('notes', n); });
+  if (!e.photos.length && memo){ const n = { id: uid(), bookId: b.id, bookTitle: b.title, type:'thought', text: memo, pageNo, liked:false, created: Date.now() }; data.notes.push(n); touch('notes', n); }
   if (e.fromTimer) endTimer();
   const i = stack.indexOf(e); stack.splice(i >= 0 ? i : stack.length, 1);
   openSheet({ type:'result', id: b.id, date: e.date, pages: Math.max(0, (Number(b.page)||0) - from), secs: e.secs, party: b.status === 'done' && !wasDone });
@@ -827,7 +852,7 @@ function party(b){
   document.body.appendChild(el);
 }
 function readForm(d){
-  ['title','author','publisher','start','end','due','rentFrom','rentDue','collection','series'].forEach(k => { const el = $('#f_'+k); if (el) d[k] = el.value.trim(); });
+  ['title','author','publisher','start','end','due','rentFrom','rentDue','collection','series','intro','tags'].forEach(k => { const el = $('#f_'+k); if (el) d[k] = el.value.trim(); });
   d.pages = $('#f_pages').value ? Number($('#f_pages').value) : '';
   d.seriesNo = $('#f_seriesNo').value ? Number($('#f_seriesNo').value) : '';
   const rr = $('#f_rentReturned'); if (rr) d.rentReturned = rr.checked;
@@ -836,7 +861,7 @@ async function googleBooks(q){
   const isbn = q.replace(/[-\s]/g,'');
   const r = await fetch('https://www.googleapis.com/books/v1/volumes?maxResults=10&q=' + encodeURIComponent(/^\d{10}(\d{3})?$/.test(isbn) ? 'isbn:' + isbn : q));
   const j = await r.json(); if (!r.ok) throw 0;
-  return (j.items||[]).map(it => { const v = it.volumeInfo||{}; return { title: v.title + (v.subtitle ? ' : ' + v.subtitle : ''), author: (v.authors||[]).join(', '), publisher: v.publisher||'', pages: v.pageCount||'', cover: ((v.imageLinks||{}).thumbnail||'').replace('http://','https://'), isbn: ((v.industryIdentifiers||[]).find(x => x.type==='ISBN_13')||{}).identifier||'', from:'구글' }; });
+  return (j.items||[]).map(it => { const v = it.volumeInfo||{}; return { title: v.title + (v.subtitle ? ' : ' + v.subtitle : ''), author: (v.authors||[]).join(', '), publisher: v.publisher||'', pages: v.pageCount||'', intro: v.description||'', cover: ((v.imageLinks||{}).thumbnail||'').replace('http://','https://'), isbn: ((v.industryIdentifiers||[]).find(x => x.type==='ISBN_13')||{}).identifier||'', from:'구글' }; });
 }
 async function serverBooks(q){   // 시트 서버(앱스 스크립트)가 알라딘에서 찾아 줌: 한국 책이 더 잘 나옴
   if (!conn.url) return [];
@@ -855,7 +880,7 @@ async function searchBooks(q, e){
 }
 function pickBook(it, over){
   const d = newBook(over || {});
-  ['title','author','publisher','pages','cover','isbn'].forEach(k => { if (it[k]) d[k] = it[k]; });
+  ['title','author','publisher','pages','cover','isbn','intro'].forEach(k => { if (it[k]) d[k] = it[k]; });
   stack.pop(); openSheet({ type:'form', draft: d });
 }
 /* 바코드: 크롬(안드로이드)의 BarcodeDetector로 카메라에서 ISBN을 읽음 */
@@ -888,6 +913,55 @@ function resizeImage(file){
     img.onerror = rej; img.src = url;
   });
 }
+/* ═════════ 사진 ═════════
+   사진은 기기 IndexedDB(reading-img)에 두고, 시트와 연결되면 드라이브 「NAITE독서노트/사진」에 올려 note.photo 에 파일 ID를 적음.
+   다른 기기는 photo ID로 서버에서 받아 와 보관함 */
+let photoTarget = '';
+const UPKEY = 'reading-photo-up';
+const upList = () => { try { return JSON.parse(localStorage.getItem(UPKEY)) || []; } catch(e){ return []; } };
+function upAdd(id){ const l = upList(); if (!l.includes(id)) l.push(id); localStorage.setItem(UPKEY, JSON.stringify(l)); }
+function upDel(id){ localStorage.setItem(UPKEY, JSON.stringify(upList().filter(x => x !== id))); }
+let idbP = null;
+function idb(){ return idbP = idbP || new Promise((res, rej) => { const r = indexedDB.open('reading-img', 1); r.onupgradeneeded = () => r.result.createObjectStore('img'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function imgGet(id){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('img').objectStore('img').get(id); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch(e){ return null; } }
+async function imgSet(id, v){ const db = await idb(); return new Promise(res => { const t = db.transaction('img','readwrite'); t.objectStore('img').put(v, id); t.oncomplete = res; t.onerror = res; }); }
+async function imgDel(id){ try { const db = await idb(); db.transaction('img','readwrite').objectStore('img').delete(id); } catch(e){} }
+function putImg(id, url){ imgSet(id, url); upAdd(id); }
+const hasImg = n => !!(n && (n.photo || upList().includes(n.id)));
+function noteImg(n){ return hasImg(n) ? `<img class="nimg" data-img="${n.id}" data-zoom alt="사진">` : ''; }
+const imgWait = {};
+async function imgFor(n){
+  let u = await imgGet(n.id);
+  if (u || !n.photo || !conn.url) return u;
+  if (!imgWait[n.photo]) imgWait[n.photo] = fetch(conn.url, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify({ op:'photoGet', key: conn.key, fileId: n.photo }) })
+    .then(r => r.json()).then(j => j.ok ? 'data:' + (j.mime || 'image/jpeg') + ';base64,' + j.data : null).catch(() => null);
+  u = await imgWait[n.photo]; if (u) imgSet(n.id, u); else delete imgWait[n.photo];
+  return u;
+}
+function hydrateImgs(){
+  document.querySelectorAll('img[data-img]:not([src])').forEach(async el => { const n = data.notes.find(x => x.id === el.dataset.img); const u = n && await imgFor(n); if (u) el.src = u; else el.alt = '사진은 시트에 연결된 기기에서 볼 수 있어요'; });
+}
+async function uploadPhotos(){
+  if (!conn.url) return;
+  for (const id of upList()){
+    const n = data.notes.find(x => x.id === id);
+    if (!n || n.deleted){ upDel(id); continue; }
+    const u = await imgGet(id); if (!u){ upDel(id); continue; }
+    try {
+      const r = await fetch(conn.url, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify({ op:'photoPut', key: conn.key, id, mime: u.slice(5, u.indexOf(';')), data: u.slice(u.indexOf(',') + 1) }) });
+      const j = await r.json(); if (!j.ok) return;   // 옛 서버면 기기에 그대로 두고 나중에 다시
+      n.photo = j.fileId; upDel(id); touch('notes', n);
+    } catch(e){ return; }
+  }
+}
+function resizePhoto(file){
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const s = Math.min(1, 1400 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width*s); c.height = Math.round(img.height*s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.78)); };
+    img.onerror = rej; img.src = url;
+  });
+}
 function openBookForm(over, id){ const d = id ? JSON.parse(JSON.stringify(bookById(id))) : newBook(over); openSheet({ type:'form', draft: d }); }
 function openNote(bookId, noteId){
   const d = noteId ? Object.assign({}, data.notes.find(n => n.id === noteId)) : { id: uid(), bookId, type:'quote', text:'', pageNo:'', liked:false };
@@ -898,11 +972,12 @@ function noteText(n){ const b = bookById(n.bookId)||{}; return `${n.text}\n\n—
 async function copyText(t){ try { await navigator.clipboard.writeText(t); toast('복사했어요'); } catch(e){ toast('복사가 안 돼요'); } }
 
 /* ═════════ 누르기 ═════════ */
-const SEL = '[data-act],[data-book],[data-list],[data-group],[data-page],[data-timer],[data-addnote],[data-editnote],[data-like],[data-copy],[data-share],[data-rewind],[data-ntype],[data-nsort],[data-dsort],[data-status],[data-rate],[data-fs],[data-fr],[data-fo],[data-ff],[data-nt],[data-pick],[data-cal],[data-dellog]';
+const SEL = '[data-zoom],[data-act],[data-book],[data-list],[data-group],[data-page],[data-timer],[data-addnote],[data-editnote],[data-like],[data-copy],[data-share],[data-rewind],[data-ntype],[data-nsort],[data-dsort],[data-status],[data-rate],[data-fs],[data-fr],[data-fo],[data-ff],[data-nt],[data-pick],[data-cal],[data-dellog]';
 function onClick(e){
   const el = e.target.closest(SEL); if (!el) return;
   const d = el.dataset, top = stack[stack.length-1];
   if (el.tagName === 'A') e.preventDefault();
+  if (d.zoom !== undefined){ const v = document.createElement('div'); v.className = 'viewer'; v.innerHTML = `<img src="${el.src}">`; v.onclick = () => v.remove(); document.body.appendChild(v); return; }
   if (d.page !== undefined) return openRecord(bookById(d.page), 0);
   if (d.timer){ const b = bookById(d.timer); const old = stack.find(s => s.type === 'timer'); if (old && old.id !== b.id && !confirm('다른 책 타이머가 돌고 있어요. 그만두고 새로 시작할까요?')) return; endTimer(); openSheet({ type:'timer', id: b.id, fromPage: Number(b.page)||0, acc: 0, runningSince: Date.now() }); saveTimerState(); return; }
   if (d.addnote) return openNote(d.addnote);
@@ -963,12 +1038,15 @@ function onClick(e){
     const n = top.draft;
     if (d.nt){ n.type = d.nt; document.querySelectorAll('#ntype button').forEach(x => x.classList.toggle('on', x === el)); return; }
     if (d.act === 'saveNote'){
-      n.text = $('#ntext').value.trim(); n.pageNo = $('#npage').value.trim(); if (!n.text) return toast('내용을 적어 주세요');
+      n.text = $('#ntext').value.trim(); n.pageNo = $('#npage').value.trim(); if (!n.text && !top.img) return toast('내용을 적거나 사진을 붙여 주세요');
+      if (top.imgChanged){ if (top.img) putImg(n.id, top.img); else { imgDel(n.id); upDel(n.id); } n.photo = ''; }
       n.bookTitle = (bookById(n.bookId)||{}).title || '';
       const cur = data.notes.find(x => x.id === n.id);
       if (cur){ Object.assign(cur, n); touch('notes', cur); } else { n.created = Date.now(); data.notes.push(n); touch('notes', n); }
       back(); toast('노트를 남겼어요'); return;
     }
+    if (d.act === 'noteImgAdd'){ n.text = $('#ntext').value; n.pageNo = $('#npage').value; photoTarget = 'note'; $('#photoFile').multiple = false; return $('#photoFile').click(); }
+    if (d.act === 'noteImgDel'){ n.text = $('#ntext').value; n.pageNo = $('#npage').value; top.img = ''; top.imgChanged = true; return redraw(); }
     if (d.act === 'delNote'){ if (!confirm('이 노트를 지울까요?')) return; const cur = data.notes.find(x => x.id === n.id); cur.deleted = true; touch('notes', cur); back(); return; }
   }
   if (top && top.type === 'search'){
@@ -986,6 +1064,8 @@ function onClick(e){
       return modal(`<h4>읽은 시간</h4><div class="row"><input class="inp" id="tH" type="number" inputmode="numeric" value="${Math.floor(m/60)}"> 시간 <input class="inp" id="tM" type="number" inputmode="numeric" value="${m%60}"> 분</div>
         <div class="row" style="margin-top:14px"><button class="btn sm gray" data-m="cancel">취소</button><button class="btn sm" data-m="ok">확인</button></div>`,
         () => { top.secs = ((Number($('#tH').value)||0) * 60 + (Number($('#tM').value)||0)) * 60; }, () => $('#tM').select()); }
+    if (d.act === 'recImgAdd'){ photoTarget = 'record'; $('#photoFile').multiple = true; return $('#photoFile').click(); }
+    if (d.act === 'recImgDel'){ top.photos.splice(Number(d.i), 1); return redraw(); }
     if (d.act === 'recSave'){ top.date = $('#recDate').value || today(); return saveRecord(top); }
   }
   if (top && top.type === 'result'){
@@ -1051,6 +1131,16 @@ function addMenu(over){
     <button class="menu-i" data-act="addScan">▥ <span>바코드로 등록하기</span></button>
     <button class="menu-i" data-act="addManual">⌨️ <span>직접 입력하기</span></button>`, null, null, true);
 }
+$('#photoFile').addEventListener('change', async e => {
+  const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+  const top = stack[stack.length-1]; if (!top) return;
+  try {
+    const urls = []; for (const f of files) urls.push(await resizePhoto(f));
+    if (photoTarget === 'record' && top.type === 'record') top.photos.push(...urls);
+    if (photoTarget === 'note' && top.type === 'note'){ top.img = urls[0]; top.imgChanged = true; }
+    redraw();
+  } catch(err){ toast('사진을 읽지 못했어요'); }
+});
 $('#coverFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; const top = stack[stack.length-1]; if (!f || !top || top.type !== 'form') return;
   try { readForm(top.draft); top.draft.cover = await resizeImage(f); redraw(); } catch(err){ toast('사진을 읽지 못했어요'); }
@@ -1107,6 +1197,7 @@ async function syncNow(loud){
   if (!conn.url || syncing) return;
   if (!navigator.onLine){ syncState = 'err'; refreshBadge(); return; }
   syncing = true; syncState = 'busy'; refreshBadge();
+  await uploadPhotos();
   const sent = {}, changes = {};
   KINDS.forEach(k => { changes[k] = data[k].filter(r => pending[k][r.id]); sent[k] = Object.fromEntries(changes[k].map(r => [r.id, r.updated])); });
   try {

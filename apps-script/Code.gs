@@ -22,10 +22,11 @@ const TABS = {
     ['id','ID'],['title','제목'],['author','저자'],['publisher','출판사'],['status','상태'],['pages','전체쪽'],['page','현재쪽'],
     ['start','시작일'],['end','완독일'],['due','목표일'],['rating','별점'],['format','형태'],['own','구매'],
     ['rentFrom','대여처'],['rentDue','반납일'],['rentReturned','반납함'],['collection','컬렉션'],['series','시리즈'],['seriesNo','시리즈순번'],
-    ['isbn','ISBN'],['review','감상'],['cover','표지'],['created','만든시각'],['updated','고친시각'],['deleted','삭제']] },
+    ['isbn','ISBN'],['review','감상'],['cover','표지'],['created','만든시각'],['updated','고친시각'],['deleted','삭제'],
+    ['intro','책소개'],['tags','태그']] },
   notes: { name: '노트', cols: [
     ['id','ID'],['bookId','책ID'],['bookTitle','책제목'],['type','종류'],['pageNo','쪽'],['text','내용'],['liked','좋아요'],
-    ['created','만든시각'],['updated','고친시각'],['deleted','삭제']] },
+    ['created','만든시각'],['updated','고친시각'],['deleted','삭제'],['photo','사진ID']] },
   logs: { name: '독서기록', cols: [
     ['id','ID'],['bookId','책ID'],['bookTitle','책제목'],['date','날짜'],['from','시작쪽'],['to','끝쪽'],['pages','읽은쪽수'],['seconds','읽은시간(초)'],
     ['created','만든시각'],['updated','고친시각'],['deleted','삭제']] }
@@ -52,6 +53,8 @@ function doPost(e) {
     if (!key || req.key !== key) return out_({ ok: false, error: 'key' });
     if (req.op === 'ping') return out_({ ok: true, sheet: book_().getUrl() });
     if (req.op === 'search') return out_({ ok: true, items: searchAladin_(String(req.q || '')) });
+    if (req.op === 'photoPut') return out_(photoPut_(req));
+    if (req.op === 'photoGet') return out_(photoGet_(req));
     if (req.op !== 'sync') return out_({ ok: false, error: 'op' });
     const lock = LockService.getScriptLock();
     lock.waitLock(25000);
@@ -188,12 +191,33 @@ function book_() {
     if (!sh) {
       sh = (i === 0 && ss.getSheets().length === 1 && ss.getSheets()[0].getLastRow() === 0) ? ss.getSheets()[0].setName(t.name) : ss.insertSheet(t.name);
     }
-    if (sh.getRange(1, 1).getValue() !== 'ID') {
+    if (sh.getRange(1, 1).getValue() !== 'ID' || sh.getRange(1, t.cols.length).getValue() !== t.cols[t.cols.length - 1][1]) {   // 새 칸이 생기면 제목 줄 다시 씀
       sh.getRange(1, 1, 1, t.cols.length).setValues([t.cols.map(c => c[1])]).setFontWeight('bold').setBackground('#1C4533').setFontColor('#ffffff');
       sh.setFrozenRows(1);
     }
   });
   if (!ss.getSheetByName('설정')) ss.insertSheet('설정');
   return ss;
+}
+/* ---------- 사진: 드라이브 「NAITE독서노트/사진」 폴더 ---------- */
+function photoFolder_() {
+  const f = folder_(), it = f.getFoldersByName('사진');
+  return it.hasNext() ? it.next() : f.createFolder('사진');
+}
+function photoPut_(req) {
+  const id = String(req.id || '').replace(/[^\w-]/g, ''), mime = /^image\/(jpeg|png|webp)$/.test(req.mime) ? req.mime : 'image/jpeg';
+  if (!id || !req.data) return { ok: false, error: 'data' };
+  const dir = photoFolder_(), name = id + (mime === 'image/png' ? '.png' : '.jpg');
+  const old = dir.getFilesByName(name); while (old.hasNext()) old.next().setTrashed(true);
+  const file = dir.createFile(Utilities.newBlob(Utilities.base64Decode(req.data), mime, name));
+  return { ok: true, fileId: file.getId() };
+}
+function photoGet_(req) {
+  const file = DriveApp.getFileById(String(req.fileId || ''));
+  const ps = file.getParents(); let inDir = false; const dirId = photoFolder_().getId();
+  while (ps.hasNext()) if (ps.next().getId() === dirId) inDir = true;
+  if (!inDir) return { ok: false, error: 'not photo' };
+  const blob = file.getBlob();
+  return { ok: true, mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
 }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
