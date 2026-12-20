@@ -131,17 +131,29 @@ function searchAladin_(q) {
   html.split('class="ss_book_box"').slice(1, 13).forEach(box => {
     const t = box.match(/class="bo3"[^>]*>\s*(?:<b>)?([\s\S]*?)<\/a>/);
     if (!t) return;
-    const authors = [], m1 = box.match(/AuthorSearch=[^"]*"[^>]*>([^<]+)<\/a>/g) || [];
-    m1.forEach(x => { const n = text(x.replace(/^[^>]*>/, '')); if (n && authors.indexOf(n) < 0) authors.push(n); });
-    const pub = box.match(/PublisherSearch=[^"]*"[^>]*>([^<]+)<\/a>/);
+    // 「한강 (지은이) | 창비 | 2022년 3월」 같은 줄에서 저자·출판사를 읽음
+    const lis = (box.match(/<li[^>]*>[\s\S]*?<\/li>/g) || []).map(text);
+    const info = lis.find(x => / \| /.test(x) && /\((지은이|글|저자|엮은이|옮긴이|그림)/.test(x)) || lis.find(x => / \| .*\d{4}년/.test(x)) || '';
+    const parts = info.split(' | ');
+    let authors = (parts[0] || '').split(/,\s*/).filter(x => !/(옮긴이|그림|감수|해설)\)/.test(x)).map(x => x.replace(/\s*\([^)]*\)\s*/g, '').trim()).filter(Boolean);
+    if (!authors.length) authors = (parts[0] || '').replace(/\s*\([^)]*\)/g, '').split(/,\s*/).filter(Boolean);
+    const pub = parts.length >= 3 ? parts[parts.length - 2] : (parts[1] || '');
     const img = box.match(/<img[^>]+src="(https:\/\/image\.aladin\.co\.kr\/product\/[^"]+)"/);
-    const isbn = box.match(/ISBN[=:]\s*(97[89]\d{10})/i) || box.match(/\b(97[89]\d{10})\b/);
-    const pages = box.match(/(\d{2,4})쪽/);
-    items.push({ title: text(t[1]), author: authors.join(', '), publisher: pub ? text(pub[1]) : '',
-      cover: img ? img[1].replace(/\/cover(?:sum|150)?\//, '/cover200/') : '', isbn: isbn ? isbn[1] : '', pages: pages ? Number(pages[1]) : '' });
+    const i10 = box.match(/ISBN=([0-9]{9}[0-9X])\b/i), i13 = box.match(/ISBN=(97[89]\d{10})/i);
+    items.push({ title: text(t[1]), author: authors.join(', '), publisher: text(pub),
+      cover: img ? img[1].replace(/\/cover(?:sum|150)?\//, '/cover200/') : '', isbn: i13 ? i13[1] : (i10 ? isbn13_(i10[1]) : ''), pages: '' });
   });
   return items;
 }
+
+function isbn13_(i10) {
+  const core = '978' + i10.slice(0, 9);
+  let sum = 0; for (let i = 0; i < 12; i++) sum += Number(core[i]) * (i % 2 ? 3 : 1);
+  return core + ((10 - sum % 10) % 10);
+}
+
+/* 책 찾기 시험: 실행하면 로그에 결과 3개 */
+function testSearch() { Logger.log(JSON.stringify(searchAladin_('채식주의자').slice(0, 3))); }
 
 /* ---------- 폴더·시트 준비 ---------- */
 function folder_() {
