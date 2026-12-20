@@ -1,5 +1,5 @@
 // 서비스 워커: 홈 화면 설치 + 인터넷 없이도 열리게 (기록은 브라우저 저장소에 있음)
-const CACHE = 'reading-v1';
+const CACHE = 'reading-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/favicon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
